@@ -83,7 +83,7 @@ jobs:
       cancel-in-progress: false
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -95,7 +95,18 @@ jobs:
         with:
           path: site
 
+      # Бывает, что только что загруженный архив ещё не виден сервису публикации
+      # и первая попытка падает. Тогда ждём и пробуем ещё раз.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v5
+
+      - name: Пауза перед повторной публикацией
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
         uses: actions/deploy-pages@v5
 
   relay:
