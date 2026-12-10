@@ -1,15 +1,29 @@
 name: Кукушка
 
 # Каждый час ищет новый анекдот и публикует сайт.
-# GitHub не гарантирует точность расписания: запуск может задержаться, а при высокой
-# нагрузке — пропасть. Поэтому попыток четыре в час (в стороне от начала часа, когда
-# нагрузка максимальна), а листки готовятся на три часа вперёд: сайт открывает каждый
-# ровно в начале его часа. Лишние запуски ничего не делают и занимают секунды.
+#
+# Запуск обеспечивают два независимых механизма:
+#
+# 1. Эстафета. Каждый запуск сам назначает следующий: задание «relay» ждёт 30 минут
+#    (таймер окружения kukushka-timer — ожидание не занимает сервер и не тарифицируется)
+#    и запускает этот же workflow заново. Так цепочка идёт круглые сутки.
+# 2. Расписание GitHub (cron). GitHub не гарантирует его точность: запуск может
+#    задержаться, а при высокой нагрузке — пропасть. Поэтому оно здесь страховка:
+#    каждый запуск по расписанию ещё и проверяет, что эстафета жива, и поднимает её.
+#
+# Листки готовятся на три часа вперёд, а сайт открывает каждый ровно в начале его часа,
+# так что сбои на час-два расписание листков не сдвигают. Лишние запуски ничего не
+# меняют и занимают секунды.
 
 on:
   schedule:
-    - cron: '7,22,37,52 * * * *'
+    - cron: '17,47 * * * *'
   workflow_dispatch:
+    inputs:
+      relay:
+        description: Служебное — запуск по эстафете (сайт публикуется только при новых листках)
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -21,16 +35,16 @@ permissions:
   contents: write
   pages: write
   id-token: write
-
-concurrency:
-  group: kukushka
-  cancel-in-progress: false
+  actions: write
 
 jobs:
   find:
     name: Найти анекдот
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: kukushka-find
+      cancel-in-progress: false
     outputs:
       changed: ${{ steps.fetch.outputs.changed }}
     steps:
@@ -55,11 +69,18 @@ jobs:
   publish:
     name: Обновить сайт
     needs: find
-    # по расписанию публикуем только когда появился новый листок;
-    # после правок кода и при ручном запуске — всегда
-    if: ${{ !cancelled() && (needs.find.outputs.changed == 'true' || github.event_name != 'schedule') }}
+    # публикуем, когда появился новый листок, после правок кода и при ручном запуске
+    if: >-
+      ${{ !cancelled() && (
+        needs.find.outputs.changed == 'true' ||
+        github.event_name == 'push' ||
+        (github.event_name == 'workflow_dispatch' && !inputs.relay)
+      ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    concurrency:
+      group: kukushka-publish
+      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -76,3 +97,64 @@ jobs:
 
       - id: deployment
         uses: actions/deploy-pages@v5
+
+  relay:
+    name: Эстафета — назначить следующий запуск
+    needs: find
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: kukushka-timer      # у окружения таймер ожидания 30 минут
+      deployment: false
+    steps:
+      - name: Запустить следующий круг
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Защита от зацикливания: если таймер окружения не сработал (окружение удалили
+          # или сняли с него таймер), следующий запуск не назначаем.
+          started=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .run_started_at)
+          waited=$(( $(date +%s) - $(date -d "$started" +%s) ))
+          if [ "$waited" -lt 600 ]; then
+            echo "Таймер окружения kukushka-timer не сработал (прошло $waited с) — эстафета остановлена."
+            exit 1
+          fi
+          # Если после этого запуска уже стартовал более новый — эстафету несёт он.
+          active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/kukushka.yml/runs?event=workflow_dispatch&per_page=30" \
+            --jq '.workflow_runs[] | select(.status != "completed") | .id' || true)
+          for id in $active; do
+            if [ "$id" -gt "$GITHUB_RUN_ID" ]; then
+              echo "Эстафету несёт более новый запуск $id — этот завершается."
+              exit 0
+            fi
+          done
+          for attempt in 1 2 3 4 5; do
+            if gh workflow run kukushka.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f relay=true; then
+              echo "Следующий запуск назначен."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "Не удалось назначить следующий запуск."
+          exit 1
+
+  revive:
+    name: Эстафета — проверить, что она идёт
+    needs: find
+    if: ${{ !cancelled() && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Поднять эстафету, если она остановилась
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          active=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/kukushka.yml/runs?event=workflow_dispatch&per_page=30" \
+            --jq '.workflow_runs[] | select(.status != "completed") | .id' || true)
+          if [ -n "$active" ]; then
+            echo "Эстафета идёт (запуск $(echo $active | cut -d' ' -f1))."
+            exit 0
+          fi
+          gh workflow run kukushka.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f relay=true
+          echo "Эстафета была остановлена — запущена заново."

@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 GH = os.environ.get("GH_EXE", "gh")
 REPO_NAME = os.environ.get("KUKUSHKA_REPO", "kukushka")
 DESCRIPTION = "Кукушка — отрывной календарь анекдотов: новый анекдот каждый час"
+TIMER_ENV = "kukushka-timer"
+TIMER_MINUTES = 30
 SKIP_DIRS = {"__pycache__", ".git"}
 SKIP_PREFIXES = ("site/data/", "site/feed.xml")
 
@@ -68,6 +70,10 @@ def main() -> None:
     if code != 0:
         gh(f"repos/{repo}/pages", "-X", "POST", body={"build_type": "workflow"})
         print("GitHub Pages включены (публикация из GitHub Actions)")
+
+    # Окружение с таймером ожидания: на нём держится «эстафета» запусков
+    # (каждый запуск назначает следующий через 30 минут, см. workflow)
+    gh(f"repos/{repo}/environments/{TIMER_ENV}", "-X", "PUT", body={"wait_timer": TIMER_MINUTES})
 
     _, ref = gh(f"repos/{repo}/git/ref/heads/{branch}")
     head = ref["object"]["sha"]

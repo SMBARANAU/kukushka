@@ -466,6 +466,10 @@ def main() -> int:
           f"заменено: {len(replaced)}, всего: {len(everything)}")
     if wanted and not added:
         print("Ни один источник не дал подходящего анекдота — следующий запуск попробует снова.")
+    # Тревога (упавший запуск) — только когда запас кончился: нет листка на ближайший час.
+    next_hour = iso(now.replace(minute=0, second=0, microsecond=0) + HOUR)
+    if next_hour not in {j["slot"] for j in everything}:
+        print("Запас исчерпан: листка на ближайший час нет.")
         return 1
     return 0
 
