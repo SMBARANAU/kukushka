@@ -349,7 +349,9 @@
 
   function renderStats() {
     if (!state.total || !state.since) { $('stats').textContent = ''; return; }
-    const shown = state.total - (state.jokes.has(slotId(nowSlot() + HOUR)) ? 1 : 0);
+    let waiting = 0;                       // листки, приготовленные на будущие часы
+    for (const joke of state.jokes.values()) if (Date.parse(joke.slot) > Date.now()) waiting++;
+    const shown = state.total - waiting;
     const first = dayStart(state.since);
     $('stats').textContent =
       `Календарь висит с ${dateWords(first)} ${msk(first).getUTCFullYear()} года. Оторвано листков: ${shown}.`;
@@ -407,7 +409,7 @@
   }
 
   async function goRandom() {
-    const keys = Object.keys(state.index);
+    const keys = Object.keys(state.index).filter(key => key <= todayKey());
     if (!keys.length) return;
     for (let attempt = 0; attempt < 6; attempt++) {
       let pick = Math.random() * keys.reduce((sum, k) => sum + state.index[k], 0);

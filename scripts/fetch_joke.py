@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Кукушка: находит анекдот в интернете для каждого часа и кладёт его в данные сайта.
 
-Запускается из GitHub Actions дважды в час. За один запуск закрывает все пустые
-часовые слоты — от последнего опубликованного до ближайшего будущего часа, — так что
-пропущенный запуск не оставляет дыр: следующий их дозаполнит.
+Запускается из GitHub Actions четыре раза в час. За один запуск закрывает все пустые
+часовые слоты — от последнего опубликованного до трёх часов вперёд, — так что
+пропущенный запуск не оставляет дыр: следующий их дозаполнит. В обычном режиме это
+один новый анекдот в час.
 
 Только стандартная библиотека Python, никаких зависимостей.
 """
@@ -32,6 +33,8 @@ MSK = dt.timezone(dt.timedelta(hours=3))
 HOUR = dt.timedelta(hours=1)
 LATEST_COUNT = 50      # сколько последних листков отдаём сайту одним файлом
 CATCHUP_SLOTS = 30     # на сколько часов назад дозаполняем пропуски
+LOOKAHEAD_HOURS = 3    # запас вперёд: GitHub может задержать или пропустить запуск,
+                       # а сайт открывает листок только когда наступит его час
 FEED_COUNT = 30
 REQUEST_PAUSE = 1.0    # секунды между запросами к чужим сайтам
 
@@ -384,7 +387,7 @@ def write_feed(jokes: list[dict], now: dt.datetime) -> None:
 
 def main() -> int:
     now = dt.datetime.now(dt.timezone.utc)
-    upcoming = now.replace(minute=0, second=0, microsecond=0) + HOUR
+    upcoming = now.replace(minute=0, second=0, microsecond=0) + HOUR * LOOKAHEAD_HOURS
     days = load_days()
     everything = [j for jokes in days.values() for j in jokes]
     have = {j["slot"] for j in everything}
