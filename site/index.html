@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кукушка — анекдот каждый час</title>
+<meta name="description" content="Отрывной календарь анекдотов. Новый листок каждый час, днём и ночью — 24 анекдота в сутки.">
+<meta property="og:title" content="Кукушка — анекдот каждый час">
+<meta property="og:description" content="Отрывной календарь анекдотов. Новый листок каждый час, днём и ночью.">
+<meta property="og:type" content="website">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="alternate" type="application/rss+xml" title="Кукушка — анекдот каждый час" href="feed.xml">
+<script>
+  try {
+    var t = localStorage.getItem('kukushka:theme');
+    if (t) document.documentElement.dataset.theme = JSON.parse(t);
+  } catch (e) {}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Sofia+Sans+Condensed:wght@400..700&family=Sofia+Sans+Extra+Condensed:wght@600..900&display=swap">
+<link rel="stylesheet" href="assets/app.css">
+</head>
+<body>
+
+<header class="top wrap">
+  <div class="brand">
+    <a class="brand__name" href="./" id="home">Кукушка</a>
+    <p class="brand__line">Отрывной календарь анекдотов. Новый листок каждый час.</p>
+  </div>
+  <nav class="tools" aria-label="Настройки">
+    <button class="tool" id="btn-favs" type="button" aria-pressed="false">Избранное<span id="fav-count"></span></button>
+    <button class="tool" id="btn-sound" type="button" aria-pressed="false">Звук кукушки</button>
+    <button class="tool" id="btn-theme" type="button">Тёмная тема</button>
+  </nav>
+</header>
+
+<main class="wrap">
+
+  <section id="view-pad" aria-label="Календарь">
+    <div class="pad" id="pad">
+      <div class="pad__binding" aria-hidden="true"></div>
+      <div class="pad__leaves" id="leaves">
+        <article class="leaf leaf--blank" aria-busy="true">
+          <div class="leaf__face"><p class="leaf__hour">··</p></div>
+          <div class="leaf__back"><p class="leaf__status">Открываем календарь</p></div>
+        </article>
+      </div>
+      <div class="pad__stack" id="stack" aria-hidden="true"></div>
+    </div>
+
+    <section class="day" aria-label="Листки за день">
+      <div class="day__bar">
+        <button class="step" type="button" id="day-prev" aria-label="Предыдущий день">‹</button>
+        <label class="day__pick">
+          <span id="day-label">Сегодня</span>
+          <input type="date" id="day-input" aria-label="Выбрать день">
+        </label>
+        <button class="step" type="button" id="day-next" aria-label="Следующий день">›</button>
+        <button class="tool tool--fresh" type="button" id="btn-fresh" hidden>К свежему листку</button>
+        <button class="tool" type="button" id="btn-random">Случайный листок</button>
+      </div>
+      <ol class="strip" id="strip" aria-label="Часы суток по московскому времени"></ol>
+      <p class="day__hint" id="day-hint"></p>
+    </section>
+
+    <section class="rest" id="rest" hidden>
+      <h2 class="rest__title" id="rest-title">Ещё за этот день</h2>
+      <ol class="list" id="rest-list"></ol>
+    </section>
+  </section>
+
+  <section id="view-favs" hidden aria-label="Избранное">
+    <h2 class="rest__title">Избранное</h2>
+    <p class="empty" id="favs-empty">Здесь будут листки, которые вы отметите кнопкой «В избранное». Они хранятся в этом браузере.</p>
+    <ol class="list" id="favs-list"></ol>
+    <button class="tool" type="button" id="btn-back">Вернуться к календарю</button>
+  </section>
+
+</main>
+
+<footer class="foot wrap">
+  <p id="stats"></p>
+  <p>Каждый час робот находит анекдот на одном из сайтов-источников, проверяет, что такого здесь ещё не было, и добавляет новый листок. Листок открывается ровно в начале часа по московскому времени, и так круглые сутки.</p>
+  <p>Анекдоты принадлежат их авторам, у каждого листка есть ссылка на источник: anekdot.ru, nekdo.ru, anekdotme.ru, anekdoty.ru, baneks.ru. <a href="feed.xml">Подписаться по RSS</a></p>
+</footer>
+
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+
+<noscript><p class="wrap empty">Чтобы листки открывались, включите JavaScript.</p></noscript>
+<script src="assets/app.js" defer></script>
+</body>
+</html>

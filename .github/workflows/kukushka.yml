@@ -1,0 +1,77 @@
+name: Кукушка
+
+# Дважды в час ищет анекдот для ближайшего часа и публикует сайт.
+# Листок на следующий час готовится заранее, а сайт открывает его ровно в начале часа,
+# поэтому задержки запуска (у GitHub они бывают) на расписание листков не влияют.
+# Второй запуск в час страховочный: если первый не состоялся, он закроет пропуск.
+
+on:
+  schedule:
+    - cron: '10,40 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'scripts/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: kukushka
+  cancel-in-progress: false
+
+jobs:
+  find:
+    name: Найти анекдот
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.fetch.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Найти анекдоты для пустых часов
+        id: fetch
+        run: python3 scripts/fetch_joke.py
+
+      - name: Сохранить новые листки в репозиторий
+        if: steps.fetch.outputs.changed == 'true'
+        env:
+          MESSAGE: ${{ steps.fetch.outputs.message }}
+        run: |
+          git config user.name "kukushka-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data site/feed.xml
+          git commit -m "$MESSAGE"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+
+  publish:
+    name: Обновить сайт
+    needs: find
+    # по расписанию публикуем только когда появился новый листок;
+    # после правок кода и при ручном запуске — всегда
+    if: ${{ !cancelled() && (needs.find.outputs.changed == 'true' || github.event_name != 'schedule') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}   # ветка целиком, вместе с только что добавленным листком
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+      - id: deployment
+        uses: actions/deploy-pages@v4
