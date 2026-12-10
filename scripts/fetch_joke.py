@@ -86,6 +86,7 @@ def clean(fragment: str) -> str:
     text = _TAG.sub("", text)
     text = html.unescape(text)
     text = text.replace("\xa0", " ").replace("​", "").replace("\r", "")
+    text = re.sub(r"\[/?[a-z]{1,10}\]", "", text)          # остатки разметки вида [indent]
     lines = []
     for line in text.split("\n"):
         line = re.sub(r"[ \t]+", " ", line).strip()
@@ -93,10 +94,34 @@ def clean(fragment: str) -> str:
             continue
         line = re.sub(r"^[-–—]\s*", "— ", line)          # реплика диалога
         line = re.sub(r"\s[-–]\s", " — ", line)           # тире внутри фразы
+        line = re.sub(r":-\s*(?=[А-ЯЁа-яё])", ": — ", line)
+        line = re.sub(r"(?<=[0-9A-Za-zА-ЯЁа-яё])—(?=[A-Za-zА-ЯЁа-яё])", "-", line)  # «такой—то»
         line = re.sub(r"\s+([,.!?;])", r"\1", line)        # пробел перед знаком
         line = re.sub(r"\.{4,}", "...", line)
-        lines.append(line)
+        line = _WORD.sub(_fix_lookalikes, line)
+        # строка оборвана посреди фразы и продолжается со строчной буквы или цифры —
+        # это перенос из вёрстки, а не новая реплика
+        if (lines and re.match(r"[0-9a-zа-яё]", line)
+                and re.search(r"[0-9a-zа-яё,]$", lines[-1], re.I)):
+            lines[-1] += " " + line
+        else:
+            lines.append(line)
+    if lines and re.search(r"[0-9a-zа-яё]$", lines[-1], re.I):
+        lines[-1] += "."
     return "\n".join(lines)
+
+
+# В старых текстах русские буквы часто набраны похожими латинскими («Hу», «коpабль»).
+_LOOKALIKES = str.maketrans("AaBCcEeHKMOoPpTXxy", "АаВСсЕеНКМОоРрТХху")
+_WORD = re.compile(r"[A-Za-zА-ЯЁа-яё]+")
+
+
+def _fix_lookalikes(match: re.Match) -> str:
+    word = match.group(0)
+    latin = [ch for ch in word if ch.isascii()]
+    if latin and len(latin) < len(word) and all(ch in "AaBCcEeHKMOoPpTXxy" for ch in latin):
+        return word.translate(_LOOKALIKES)
+    return word
 
 
 def fingerprint(text: str) -> str:
@@ -118,13 +143,20 @@ _STOP = re.compile(
     r"|вагин|пенис|оргазм|мастурб|эрекц|импотен|презерват|секс|гандон|залуп"
     r"|манд[аеу](?![а-я])|целк|сиськ|сись|титьк|онани|порн|анальн|интим|голый|голая"
     r"|голую|голые|раздев|раздет|разделась|разделся|любовни|бордел|проститу"
-    r"|стриптиз|виагр|неудовлетвор|в постел"
+    r"|стриптиз|виагр|неудовлетвор|в постел|девствен|хрен|охрен|нафея|бабы|баба"
+    r"|срет|срем|срешь|насра|обосра|засра|высра|пука|перд|портит воздух|задниц|глист"
+    r"|обдела|любовны|утех|беремен"
     # политика и война
     r"|путин|медведев|лукашенк|зеленск|навальн|президент|депутат|госдум|правительств"
     r"|министр|губернатор|чиновник|единорос|оппозиц|митинг|омон|фсб|кгб|кремл|выборы"
     r"|выборах|санкци|спецопераци|мобилизац|войн|фронт|украин|хохл|хохол|бандер"
     r"|москал|кацап|нато|байден|трамп|обам|сталин|ленин|брежнев|гитлер|фашис|нацис"
     r"|террор|политик|власт|госуда|росси|беларус|белорус|америк|сша|рубл[ья] пада"
+    r"|собянин|мишустин|шойгу|лавров|песков|володин|матвиенко|жириновск|зюганов"
+    r"|кадыров|пригожин|макрон|меркель|эрдоган|администрац|мэр(?![а-я])|мэра|мэру"
+    r"|мэром|мэри[яию]|глав[аыеу] района|гимн(?!аз|аст)|бюджет|взятк|коррупц|арест"
+    r"|тюрьм|тюрем|зек(?![а-я])|зеки|зеков|зэк|судь[яиюе]|суд(?![а-я])|суде(?![а-я])"
+    r"|подсудим|обвиняем|приговор|казн|палач|полиц|закон(?!ч)"
     # национальные и религиозные темы
     r"|жид(?![кч])|хач(?![а-я])|хачик|чурк|чурок|негр(?![оа]м)|нигер|ниггер|чукч|евре"
     r"|рабинович|абрам|изя(?![а-я])|цыган|грузин|армян|кавказ|таджик|узбек"
@@ -133,7 +165,9 @@ _STOP = re.compile(
     # тяжёлые темы
     r"|наркот|наркоман|героин|кокаин|суицид|самоуб|повеси|изнасил|насилов|педофил"
     r"|инвалид|даун|аутист|онколог|холокост|концлагер|геноцид|расстрел|труп|морг"
-    r"|убил|убий|зарез|умер|умир|смерт|похорон|кладбищ|гроб"
+    r"|убил|убий|убива|зарез|застрел|задуш|расчлен|маньяк|умер|умир|смерт|скончал"
+    r"|осталось жить|покойн|похорон|кладбищ|гроб|жертвопринош|электрическ[а-я]* стул"
+    r"|психушк|психбольн|дурдом|сумасшедш"
     r")"
     r"|(?:за|у|вы|на|по|про|съ|разъ|отъ|подъ|объ|до|пере)еб"
 )
@@ -368,8 +402,14 @@ def main() -> int:
             wanted.append(slot)
         slot += HOUR
 
-    added = []
-    if wanted:
+    # Перепроверка: если фильтр стал строже, недавние листки, которые его больше
+    # не проходят, заменяются новыми (листок остаётся на месте, пока замены нет).
+    window = upcoming - HOUR * (CATCHUP_SLOTS - 1)
+    stale = [j for j in everything
+             if parse_iso(j["slot"]) >= window and not acceptable(j["text"])]
+
+    added, replaced = [], []
+    if wanted or stale:
         finder = Finder({fingerprint(j["text"]) for j in everything})
         for slot in wanted:
             local = slot.astimezone(MSK)
@@ -381,16 +421,26 @@ def main() -> int:
             days.setdefault(local.strftime("%Y-%m-%d"), []).append(joke)
             added.append(joke)
             print(f"+ {local:%d.%m %H:00} мск — {joke['source']} ({len(joke['text'])} зн.)")
+        for old in stale:
+            slot = parse_iso(old["slot"])
+            fresh = finder.next(turn=int(slot.timestamp() // 3600))
+            if fresh is None:
+                print(f"! {slot.astimezone(MSK):%d.%m %H:00} мск — замена не найдена")
+                continue
+            old.update(fresh, found=iso(now))
+            replaced.append(old)
+            print(f"~ {slot.astimezone(MSK):%d.%m %H:00} мск — заменён, {old['source']}")
         for line in finder.log:
             print("  ", line)
 
-    for date in {parse_iso(j["slot"]).astimezone(MSK).strftime("%Y-%m-%d") for j in added}:
+    touched = added + replaced
+    for date in {parse_iso(j["slot"]).astimezone(MSK).strftime("%Y-%m-%d") for j in touched}:
         days[date].sort(key=lambda j: j["slot"])
         write_json(DAYS / f"{date}.json", {"date": date, "jokes": days[date]})
 
     everything = sorted((j for jokes in days.values() for j in jokes),
                         key=lambda j: j["slot"], reverse=True)
-    if added or not (DATA / "latest.json").exists():
+    if touched or not (DATA / "latest.json").exists():
         write_json(DATA / "latest.json", {
             "updated": iso(now),
             "total": len(everything),
@@ -398,17 +448,19 @@ def main() -> int:
             "days": {date: len(days[date]) for date in sorted(days)},
             "jokes": everything[:LATEST_COUNT],
         })
-    if added:
+    if touched:
         write_feed([j for j in everything if parse_iso(j["slot"]) <= now], now)
 
     hours = ", ".join(parse_iso(j["slot"]).astimezone(MSK).strftime("%H:00") for j in added[-6:])
-    message = f"Листки на {hours} мск" if added else ""
+    parts = ([f"Листки на {hours} мск"] if added else []) + \
+            ([f"Заменено листков после перепроверки: {len(replaced)}"] if replaced else [])
     out = os.environ.get("GITHUB_OUTPUT")
     if out:
         with open(out, "a", encoding="utf-8") as fh:
-            fh.write(f"changed={'true' if added else 'false'}\nmessage={message}\n")
+            fh.write(f"changed={'true' if touched else 'false'}\nmessage={'. '.join(parts)}\n")
 
-    print(f"Нужно было листков: {len(wanted)}, добавлено: {len(added)}, всего: {len(everything)}")
+    print(f"Нужно было листков: {len(wanted)}, добавлено: {len(added)}, "
+          f"заменено: {len(replaced)}, всего: {len(everything)}")
     if wanted and not added:
         print("Ни один источник не дал подходящего анекдота — следующий запуск попробует снова.")
         return 1
